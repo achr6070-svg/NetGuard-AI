@@ -1,6 +1,9 @@
 streamlit
 pandas
 plotly
-openai
-fpdf2
 requests
+openai
+fpdf
+reportlab
+arabic-reshaper
+python-bidi
