@@ -303,81 +303,6 @@ st.markdown("""
         direction: ltr !important;
         unicode-bidi: plaintext !important;
     }
-    /* Custom collapsible card style (used in Known Attacks, TI History, Threat Hunting) */
-    details.atk-card {
-        background: rgba(0,15,0,0.95);
-        border: 1px solid rgba(0,255,65,0.25);
-        border-radius: 10px;
-        margin-bottom: 10px;
-        overflow: hidden;
-    }
-    details.atk-card summary {
-        padding: 12px 16px;
-        cursor: pointer;
-        font-family: "Courier New", monospace;
-        font-size: 0.95rem;
-        color: #00FF41;
-        list-style: none;
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        direction: ltr !important;
-    }
-    details.atk-card summary::-webkit-details-marker { display: none; }
-    details.atk-card summary::after {
-        content: "▶";
-        font-size: 0.75rem;
-        color: #00CC33;
-        transition: transform 0.2s;
-        margin-left: 8px;
-    }
-    details.atk-card[open] summary::after { content: "▼"; }
-    details.atk-card .atk-body {
-        padding: 14px 18px;
-        border-top: 1px solid rgba(0,255,65,0.15);
-        color: #00CC33;
-        font-family: "Courier New", monospace;
-        font-size: 0.88rem;
-        line-height: 1.8;
-    }
-    details.atk-card .atk-body b { color: #00FF41; }
-    details.atk-card .snort-inline {
-        background: #000800;
-        border: 1px solid rgba(0,255,65,0.3);
-        border-radius: 6px;
-        padding: 10px 14px;
-        margin-top: 6px;
-        font-size: 0.82rem;
-        word-break: break-all;
-        color: #00FF41;
-    }
-    .risk-badge-HIGH, .risk-badge-CRITICAL {
-        background: rgba(255,51,51,0.15);
-        border: 1px solid #FF3333;
-        color: #FF3333;
-        padding: 2px 8px;
-        border-radius: 4px;
-        font-size: 0.8rem;
-        font-weight: bold;
-    }
-    .risk-badge-MEDIUM {
-        background: rgba(255,183,0,0.15);
-        border: 1px solid #FFB700;
-        color: #FFB700;
-        padding: 2px 8px;
-        border-radius: 4px;
-        font-size: 0.8rem;
-        font-weight: bold;
-    }
-    .risk-badge-LOW {
-        background: rgba(0,255,65,0.1);
-        border: 1px solid #00FF41;
-        color: #00FF41;
-        padding: 2px 8px;
-        border-radius: 4px;
-        font-size: 0.8rem;
-        font-weight: bold;
-    }
 </style>
 """, unsafe_allow_html=True)
 
@@ -559,6 +484,9 @@ UI_TRANSLATIONS = {
         "url_reputation": "URL Reputation",
         "hash_reputation": "File Hash Reputation",
         "suspicious_activity": "Suspicious Activity",
+        "critical_threat": "Critical Threat Detected",
+        "low_threat": "Low Threat",
+        "risk_level_label": "Risk Level",
         "categorization": "Categorization",
         "votes_malicious": "Malicious Votes",
         "votes_harmless": "Harmless Votes",
@@ -814,6 +742,9 @@ UI_TRANSLATIONS = {
         "url_reputation": "Réputation de l'URL",
         "hash_reputation": "Réputation du Hash de Fichier",
         "suspicious_activity": "Activité Suspecte",
+        "critical_threat": "Menace Critique Détectée",
+        "low_threat": "Faible Menace",
+        "risk_level_label": "Niveau de Risque",
         "categorization": "Catégorisation",
         "votes_malicious": "Votes Malveillants",
         "votes_harmless": "Votes Inoffensifs",
@@ -1070,6 +1001,9 @@ UI_TRANSLATIONS = {
         "url_reputation": "سمعة الرابط",
         "hash_reputation": "سمعة بصمة الملف",
         "suspicious_activity": "نشاط مشبوه",
+        "critical_threat": "تهديد حرج تم اكتشافه",
+        "low_threat": "تهديد منخفض",
+        "risk_level_label": "مستوى الخطر",
         "categorization": "التصنيف",
         "votes_malicious": "أصوات ضارة",
         "votes_harmless": "أصوات غير ضارة",
@@ -1815,6 +1749,9 @@ def translate_verdict(verdict: str, lang_code: str) -> str:
 class CombinedThreatIntelEngine:
     """Combines all threat intelligence sources for comprehensive analysis"""
     
+    _history = []  # Store IP investigation history
+    _ioc_history = []  # Store domain/URL/hash investigation history
+    
     @classmethod
     def investigate_ip(cls, ip: str) -> Dict:
         """Perform full investigation on an IP address"""
@@ -1842,25 +1779,23 @@ class CombinedThreatIntelEngine:
         }
         
         # Store in history (avoid duplicates - keep most recent)
-        history = st.session_state.ti_history
-        existing = next((i for i in history if i.get("ip") == ip), None)
+        existing = next((i for i in cls._history if i.get("ip") == ip), None)
         if existing:
-            history.remove(existing)
-        history.insert(0, result)
+            cls._history.remove(existing)
+        cls._history.insert(0, result)
         # Keep only last 50 investigations
-        st.session_state.ti_history = history[:50]
+        cls._history = cls._history[:50]
         
         return result
 
     @classmethod
     def _store_ioc_history(cls, result: Dict):
         """Store a domain/URL/hash investigation in the IOC history (dedup by ioc value)."""
-        history = st.session_state.ioc_ti_history
-        existing = next((i for i in history if i.get("ioc") == result.get("ioc")), None)
+        existing = next((i for i in cls._ioc_history if i.get("ioc") == result.get("ioc")), None)
         if existing:
-            history.remove(existing)
-        history.insert(0, result)
-        st.session_state.ioc_ti_history = history[:50]
+            cls._ioc_history.remove(existing)
+        cls._ioc_history.insert(0, result)
+        cls._ioc_history = cls._ioc_history[:50]
 
     @classmethod
     def investigate_domain(cls, domain: str) -> Dict:
@@ -1925,7 +1860,7 @@ class CombinedThreatIntelEngine:
     @classmethod
     def get_ioc_history(cls) -> List[Dict]:
         """Get domain/URL/hash investigation history"""
-        return st.session_state.ioc_ti_history
+        return cls._ioc_history
 
 
     @classmethod
@@ -1951,12 +1886,12 @@ class CombinedThreatIntelEngine:
     @classmethod
     def get_history(cls) -> List[Dict]:
         """Get investigation history"""
-        return st.session_state.ti_history
+        return cls._history
     
     @classmethod
     def clear_history(cls):
         """Clear investigation history"""
-        st.session_state.ti_history = []
+        cls._history = []
 
 # ============================================================
 # IOC ENRICHMENT ENGINE
@@ -4181,8 +4116,6 @@ if "last_iocs" not in st.session_state:
     st.session_state.last_iocs = {}
 if "ti_history" not in st.session_state:
     st.session_state.ti_history = []
-if "ioc_ti_history" not in st.session_state:
-    st.session_state.ioc_ti_history = []
 if "alert_feed" not in st.session_state:
     st.session_state.alert_feed = []
 
@@ -4248,13 +4181,6 @@ if analysis_lang == "Arabic 🇸🇦":
         * {
             font-family: 'Segoe UI', 'Tahoma', 'Courier New', monospace !important;
         }
-        /* Preserve the icon font for Material icons (expander arrows, etc.) */
-        [data-testid="stIconMaterial"],
-        span[class*="material-symbols"],
-        [data-testid="stExpander"] summary svg,
-        [data-testid="stExpander"] details > summary::before {
-            font-family: 'Material Symbols Outlined', 'Material Icons' !important;
-        }
         /* RTL only for text content, NOT for the app shell/icons */
         .stMarkdown p, .stMarkdown li, .stMarkdown h1, .stMarkdown h2, .stMarkdown h3,
         .stMarkdown h4, .stMarkdown span, .stWrite p {
@@ -4268,14 +4194,6 @@ if analysis_lang == "Arabic 🇸🇦":
         }
         .stTabs [data-baseweb="tab-list"] {
             gap: 8px;
-        }
-        /* Fix expander header overlap in RTL: only flip text direction
-           inside the label, leave icons/arrows untouched */
-        [data-testid="stExpander"] summary p,
-        [data-testid="stExpander"] summary span:not([data-testid]):not([class*="material"]) {
-            direction: rtl;
-            text-align: right;
-            unicode-bidi: plaintext;
         }
     </style>
     """, unsafe_allow_html=True)
@@ -4340,12 +4258,16 @@ The provided input does not match any recognized network or security log format.
                     translated = translate_analysis_result(analysis, current_lang)
                     
                     risk_level = translated["risk_level"]
+                    _rl_label = ui_text.get("risk_level_label", "Risk Level")
                     if risk_level in ["HIGH", "CRITICAL"]:
-                        st.markdown(f'<div class="risk-card risk-high">🔴 Risk Level: {translated["risk_level_display"]} - Critical Threat Detected</div>', unsafe_allow_html=True)
+                        _threat_label = ui_text.get("critical_threat", "Critical Threat Detected")
+                        st.markdown(f'<div class="risk-card risk-high">🔴 {_rl_label}: {translated["risk_level_display"]} - {_threat_label}</div>', unsafe_allow_html=True)
                     elif risk_level == "MEDIUM":
-                        st.markdown(f'<div class="risk-card risk-medium">🟡 Risk Level: {translated["risk_level_display"]} - Suspicious Activity</div>', unsafe_allow_html=True)
+                        _threat_label = ui_text.get("suspicious_activity", "Suspicious Activity")
+                        st.markdown(f'<div class="risk-card risk-medium">🟡 {_rl_label}: {translated["risk_level_display"]} - {_threat_label}</div>', unsafe_allow_html=True)
                     else:
-                        st.markdown(f'<div class="risk-card risk-low">🟢 Risk Level: {translated["risk_level_display"]} - Low Threat</div>', unsafe_allow_html=True)
+                        _threat_label = ui_text.get("low_threat", "Low Threat")
+                        st.markdown(f'<div class="risk-card risk-low">🟢 {_rl_label}: {translated["risk_level_display"]} - {_threat_label}</div>', unsafe_allow_html=True)
                     
                     col_a, col_b, col_c = st.columns(3)
                     with col_a:
@@ -4432,37 +4354,19 @@ The provided input does not match any recognized network or security log format.
 
                     # Detailed findings
                     st.markdown(_ila_findings.get(current_lang, "🔎 Findings"))
-                    _severity_badge_map = {
-                        "Critical": "risk-badge-CRITICAL",
-                        "Security Threat": "risk-badge-CRITICAL",
-                        "Error": "risk-badge-HIGH",
-                        "Warning": "risk-badge-MEDIUM",
-                        "Information": "risk-badge-LOW",
-                    }
                     for finding in intel_analysis["findings"]:
                         icon = SEVERITY_ICON.get(finding["severity"], "ℹ️")
-                        _summary_text = f"{icon} [{finding['severity']}] {finding['category']}"
+                        header = f"{icon} [{finding['severity']}] {finding['category']}"
                         if finding["line_number"]:
-                            _summary_text += f" — {_ila_line.get(current_lang, 'Line')} {finding['line_number']}"
-
-                        _badge_class = _severity_badge_map.get(finding["severity"], "risk-badge-LOW")
-
-                        _body_lines = []
-                        if finding["line_text"]:
-                            _line_safe = str(finding["line_text"]).replace('"', '&quot;').replace('<', '&lt;')
-                            _body_lines.append(f'<div class="snort-inline">{_line_safe}</div>')
-                        _body_lines.append(f"<b>{_ila_category.get(current_lang, 'Event Category')}:</b> {finding['category']}")
-                        _body_lines.append(f"<b>{_ila_severity.get(current_lang, 'Severity')}:</b> {icon} {finding['severity']}")
-                        _body_lines.append(f"<b>{_ila_desc.get(current_lang, 'Description')}:</b> {finding['description']}")
-                        _body_lines.append(f"<b>{_ila_root.get(current_lang, 'Root Cause')}:</b> {finding['root_cause']}")
-                        _body_lines.append(f"<b>{_ila_rec.get(current_lang, 'Recommendation')}:</b> {finding['recommendation']}")
-                        _body_html = "<br>".join(_body_lines)
-
-                        st.markdown(f"""
-<details class="atk-card">
-  <summary><span>{_summary_text}</span><span class="{_badge_class}">{finding['severity']}</span></summary>
-  <div class="atk-body">{_body_html}</div>
-</details>""", unsafe_allow_html=True)
+                            header += f" — {_ila_line.get(current_lang, 'Line')} {finding['line_number']}"
+                        with st.expander(header):
+                            if finding["line_text"]:
+                                st.code(finding["line_text"], language=None)
+                            st.markdown(f"**{_ila_category.get(current_lang, 'Event Category')}:** {finding['category']}")
+                            st.markdown(f"**{_ila_severity.get(current_lang, 'Severity')}:** {icon} {finding['severity']}")
+                            st.markdown(f"**{_ila_desc.get(current_lang, 'Description')}:** {finding['description']}")
+                            st.markdown(f"**{_ila_root.get(current_lang, 'Root Cause')}:** {finding['root_cause']}")
+                            st.markdown(f"**{_ila_rec.get(current_lang, 'Recommendation')}:** {finding['recommendation']}")
 
                     # MITRE mappings from intelligent scan
                     if intel_analysis["mitre_mappings"]:
@@ -4521,35 +4425,28 @@ The provided input does not match any recognized network or security log format.
                                 _sev = _cve_info["severity"]
                                 _sev_display = translate_cve_severity(_sev, current_lang)
                                 _sev_icon = {"CRITICAL": "🔴", "HIGH": "🟠", "MEDIUM": "🟡", "LOW": "🟢", "UNKNOWN": "⚪"}.get(_sev, "⚪")
-                                _summary_text = f"{_sev_icon} {_cve_info['cve_id']} — {_sev_display}"
-                                _badge_class = "risk-badge-" + (_sev if _sev in ("CRITICAL","HIGH","MEDIUM","LOW") else "LOW")
+                                with st.expander(f"{_sev_icon} {_cve_info['cve_id']} — {_sev_display}"):
+                                    cve_c1, cve_c2 = st.columns(2)
+                                    with cve_c1:
+                                        st.markdown(f"**{ui_text.get('cve_cvss_score','CVSS Score')}:** {_cve_info['cvss_score'] if _cve_info['cvss_score'] is not None else 'N/A'}")
+                                        st.markdown(f"**{ui_text.get('cve_severity','Severity')}:** {_sev_icon} {_sev_display}")
+                                        st.markdown(f"**{ui_text.get('cve_attack_vector','Attack Vector')}:** {_cve_info['attack_vector']}")
+                                    with cve_c2:
+                                        st.markdown(f"**{ui_text.get('cve_published','Published Date')}:** {_cve_info['published_date'][:10] if _cve_info['published_date'] != 'Unknown' else 'Unknown'}")
+                                        st.markdown(f"**{ui_text.get('cve_modified','Last Modified Date')}:** {_cve_info['last_modified_date'][:10] if _cve_info['last_modified_date'] != 'Unknown' else 'Unknown'}")
+                                        st.markdown(f"**{ui_text.get('cve_description','Description')}:**")
+                                        description_translated = translate_cve_description(_cve_info['description'], current_lang)
+                                        st.write(description_translated)
 
-                                _body_lines = []
-                                _body_lines.append(f"<b>{ui_text.get('cve_cvss_score','CVSS Score')}:</b> {_cve_info['cvss_score'] if _cve_info['cvss_score'] is not None else 'N/A'}")
-                                _body_lines.append(f"<b>{ui_text.get('cve_severity','Severity')}:</b> {_sev_icon} {_sev_display}")
-                                _body_lines.append(f"<b>{ui_text.get('cve_attack_vector','Attack Vector')}:</b> {_cve_info['attack_vector']}")
-                                _body_lines.append(f"<b>{ui_text.get('cve_published','Published Date')}:</b> {_cve_info['published_date'][:10] if _cve_info['published_date'] != 'Unknown' else 'Unknown'}")
-                                _body_lines.append(f"<b>{ui_text.get('cve_modified','Last Modified Date')}:</b> {_cve_info['last_modified_date'][:10] if _cve_info['last_modified_date'] != 'Unknown' else 'Unknown'}")
+                                    if _cve_info['affected_products']:
+                                        st.markdown(f"**{ui_text.get('cve_affected_products','Affected Products')}:**")
+                                        for _prod in _cve_info['affected_products'][:10]:
+                                            st.markdown(f"- `{_prod}`")
 
-                                description_translated = translate_cve_description(_cve_info['description'], current_lang)
-                                _desc_safe = str(description_translated).replace('"', '&quot;').replace('<', '&lt;')
-                                _body_lines.append(f"<b>{ui_text.get('cve_description','Description')}:</b> {_desc_safe}")
-
-                                if _cve_info['affected_products']:
-                                    _prods = ", ".join(f"<code>{p}</code>" for p in _cve_info['affected_products'][:10])
-                                    _body_lines.append(f"<b>{ui_text.get('cve_affected_products','Affected Products')}:</b> {_prods}")
-
-                                if _cve_info['references']:
-                                    _refs = "<br>".join(f"- {r}" for r in _cve_info['references'][:8])
-                                    _body_lines.append(f"<b>{ui_text.get('cve_references','Reference Links')}:</b><br>{_refs}")
-
-                                _body_html = "<br>".join(_body_lines)
-
-                                st.markdown(f"""
-<details class="atk-card">
-  <summary><span>{_summary_text}</span><span class="{_badge_class}">{_sev_display}</span></summary>
-  <div class="atk-body">{_body_html}</div>
-</details>""", unsafe_allow_html=True)
+                                    if _cve_info['references']:
+                                        st.markdown(f"**{ui_text.get('cve_references','Reference Links')}:**")
+                                        for _ref in _cve_info['references'][:8]:
+                                            st.markdown(f"- {_ref}")
                             else:
                                 st.warning(f"{_cve_id}: {ui_text.get('cve_not_found', 'No information found for this CVE ID.')}")
 
@@ -4582,87 +4479,56 @@ The provided input does not match any recognized network or security log format.
                     if translated['ioc_indicators']:
                         st.markdown(f"### 🚩 {ui_text['ioc']}")
                         for ioc in translated['ioc_indicators']:
-                            _summary_text = f"🔍 {ioc['type']}: {', '.join(ioc['values'][:3])}" + (f" +{len(ioc['values'])-3} more" if len(ioc['values']) > 3 else "")
-                            _body_lines = []
-                            _overall_badge = "LOW"
-
-                            for value in ioc['values']:
-                                # Enrich IP addresses
-                                if ioc['type'] == "IPv4" and not is_trusted_ip(value):
-                                    intel = CombinedThreatIntelEngine.investigate_ip(value)
-                                    risk_color = "🔴" if intel["risk_level"] in ["HIGH", "CRITICAL"] else "🟡" if intel["risk_level"] == "MEDIUM" else "🟢"
-                                    if intel["risk_level"] in ("HIGH", "CRITICAL"):
-                                        _overall_badge = intel["risk_level"]
-                                    elif intel["risk_level"] == "MEDIUM" and _overall_badge == "LOW":
-                                        _overall_badge = "MEDIUM"
-                                    _line = f"<b>{value}</b> {risk_color} - Risk: {intel['risk_level']} ({intel['risk_score']}/100)"
-                                    if intel.get("virustotal"):
-                                        vt = intel["virustotal"]
-                                        _line += f"<br>&nbsp;&nbsp;VirusTotal: {vt.get('malicious',0)} malicious, {vt.get('suspicious',0)} suspicious"
-                                    if intel.get("abuseipdb"):
-                                        ab = intel["abuseipdb"]
-                                        _line += f"<br>&nbsp;&nbsp;AbuseIPDB: {ab.get('abuse_score',0)}% confidence, {ab.get('total_reports',0)} reports"
-                                    if intel.get("geolocation", {}).get("country"):
-                                        _line += f"<br>&nbsp;&nbsp;Location: {intel['geolocation'].get('country', 'Unknown')}"
-                                    _body_lines.append(_line)
-                                # Enrich Domains via VirusTotal
-                                elif ioc['type'] == "DOMAIN":
-                                    vt_data = ThreatIntelService.check_virustotal_domain(value)
-                                    if vt_data:
-                                        risk_result = calculate_ioc_risk_score(vt_data)
-                                        risk_color = "🔴" if risk_result["risk_level"] in ["HIGH", "CRITICAL"] else "🟡" if risk_result["risk_level"] == "MEDIUM" else "🟢"
-                                        if risk_result["risk_level"] in ("HIGH", "CRITICAL"):
-                                            _overall_badge = risk_result["risk_level"]
-                                        elif risk_result["risk_level"] == "MEDIUM" and _overall_badge == "LOW":
-                                            _overall_badge = "MEDIUM"
-                                        _line = (f"<b>{value}</b> {risk_color} - Risk: {risk_result['risk_level']} ({risk_result['score']}/100)"
-                                                 f"<br>&nbsp;&nbsp;VirusTotal: {vt_data.get('malicious',0)} malicious, {vt_data.get('suspicious',0)} suspicious")
+                            with st.expander(f"🔍 {ioc['type']}: {', '.join(ioc['values'][:3])}" + (f" +{len(ioc['values'])-3} more" if len(ioc['values']) > 3 else "")):
+                                for value in ioc['values']:
+                                    # Enrich IP addresses
+                                    if ioc['type'] == "IPv4" and not is_trusted_ip(value):
+                                        intel = CombinedThreatIntelEngine.investigate_ip(value)
+                                        risk_color = "🔴" if intel["risk_level"] in ["HIGH", "CRITICAL"] else "🟡" if intel["risk_level"] == "MEDIUM" else "🟢"
+                                        st.markdown(f"- **{value}** {risk_color} - Risk: {intel['risk_level']} ({intel['risk_score']}/100)")
+                                        if intel.get("virustotal"):
+                                            vt = intel["virustotal"]
+                                            st.caption(f"  VirusTotal: {vt.get('malicious',0)} malicious, {vt.get('suspicious',0)} suspicious")
+                                        if intel.get("abuseipdb"):
+                                            ab = intel["abuseipdb"]
+                                            st.caption(f"  AbuseIPDB: {ab.get('abuse_score',0)}% confidence, {ab.get('total_reports',0)} reports")
+                                        if intel.get("geolocation", {}).get("country"):
+                                            st.caption(f"  Location: {intel['geolocation'].get('country', 'Unknown')}")
+                                    # Enrich Domains via VirusTotal
+                                    elif ioc['type'] == "DOMAIN":
+                                        vt_data = ThreatIntelService.check_virustotal_domain(value)
+                                        if vt_data:
+                                            risk_result = calculate_ioc_risk_score(vt_data)
+                                            risk_color = "🔴" if risk_result["risk_level"] in ["HIGH", "CRITICAL"] else "🟡" if risk_result["risk_level"] == "MEDIUM" else "🟢"
+                                            st.markdown(f"- **{value}** {risk_color} - Risk: {risk_result['risk_level']} ({risk_result['score']}/100)")
+                                            st.caption(f"  VirusTotal: {vt_data.get('malicious',0)} malicious, {vt_data.get('suspicious',0)} suspicious")
+                                        else:
+                                            st.markdown(f"- {value}")
+                                            st.caption(f"  {ui_text.get('no_vt_data', 'No VirusTotal data')}")
+                                    # Enrich URLs via VirusTotal
+                                    elif ioc['type'] == "URL":
+                                        vt_data = ThreatIntelService.check_virustotal_url(value)
+                                        if vt_data:
+                                            risk_result = calculate_ioc_risk_score(vt_data)
+                                            risk_color = "🔴" if risk_result["risk_level"] in ["HIGH", "CRITICAL"] else "🟡" if risk_result["risk_level"] == "MEDIUM" else "🟢"
+                                            st.markdown(f"- **{value}** {risk_color} - Risk: {risk_result['risk_level']} ({risk_result['score']}/100)")
+                                            st.caption(f"  VirusTotal: {vt_data.get('malicious',0)} malicious, {vt_data.get('suspicious',0)} suspicious")
+                                        else:
+                                            st.markdown(f"- {value}")
+                                            st.caption(f"  {ui_text.get('no_vt_data', 'No VirusTotal data')}")
+                                    # Enrich file hashes via VirusTotal
+                                    elif ioc['type'] in ("MD5", "SHA1", "SHA256"):
+                                        vt_data = ThreatIntelService.check_virustotal_hash(value)
+                                        if vt_data:
+                                            risk_result = calculate_ioc_risk_score(vt_data)
+                                            risk_color = "🔴" if risk_result["risk_level"] in ["HIGH", "CRITICAL"] else "🟡" if risk_result["risk_level"] == "MEDIUM" else "🟢"
+                                            st.markdown(f"- **{value}** {risk_color} - Risk: {risk_result['risk_level']} ({risk_result['score']}/100)")
+                                            st.caption(f"  VirusTotal: {vt_data.get('malicious',0)} malicious, {vt_data.get('suspicious',0)} suspicious | {ui_text.get('file_type','File Type')}: {vt_data.get('type_description','Unknown')}")
+                                        else:
+                                            st.markdown(f"- {value}")
+                                            st.caption(f"  {ui_text.get('no_vt_data', 'No VirusTotal data')}")
                                     else:
-                                        _line = f"{value}<br>&nbsp;&nbsp;{ui_text.get('no_vt_data', 'No VirusTotal data')}"
-                                    _body_lines.append(_line)
-                                # Enrich URLs via VirusTotal
-                                elif ioc['type'] == "URL":
-                                    vt_data = ThreatIntelService.check_virustotal_url(value)
-                                    if vt_data:
-                                        risk_result = calculate_ioc_risk_score(vt_data)
-                                        risk_color = "🔴" if risk_result["risk_level"] in ["HIGH", "CRITICAL"] else "🟡" if risk_result["risk_level"] == "MEDIUM" else "🟢"
-                                        if risk_result["risk_level"] in ("HIGH", "CRITICAL"):
-                                            _overall_badge = risk_result["risk_level"]
-                                        elif risk_result["risk_level"] == "MEDIUM" and _overall_badge == "LOW":
-                                            _overall_badge = "MEDIUM"
-                                        _line = (f"<b>{value}</b> {risk_color} - Risk: {risk_result['risk_level']} ({risk_result['score']}/100)"
-                                                 f"<br>&nbsp;&nbsp;VirusTotal: {vt_data.get('malicious',0)} malicious, {vt_data.get('suspicious',0)} suspicious")
-                                    else:
-                                        _line = f"{value}<br>&nbsp;&nbsp;{ui_text.get('no_vt_data', 'No VirusTotal data')}"
-                                    _body_lines.append(_line)
-                                # Enrich file hashes via VirusTotal
-                                elif ioc['type'] in ("MD5", "SHA1", "SHA256"):
-                                    vt_data = ThreatIntelService.check_virustotal_hash(value)
-                                    if vt_data:
-                                        risk_result = calculate_ioc_risk_score(vt_data)
-                                        risk_color = "🔴" if risk_result["risk_level"] in ["HIGH", "CRITICAL"] else "🟡" if risk_result["risk_level"] == "MEDIUM" else "🟢"
-                                        if risk_result["risk_level"] in ("HIGH", "CRITICAL"):
-                                            _overall_badge = risk_result["risk_level"]
-                                        elif risk_result["risk_level"] == "MEDIUM" and _overall_badge == "LOW":
-                                            _overall_badge = "MEDIUM"
-                                        _line = (f"<b>{value}</b> {risk_color} - Risk: {risk_result['risk_level']} ({risk_result['score']}/100)"
-                                                 f"<br>&nbsp;&nbsp;VirusTotal: {vt_data.get('malicious',0)} malicious, {vt_data.get('suspicious',0)} suspicious | "
-                                                 f"{ui_text.get('file_type','File Type')}: {vt_data.get('type_description','Unknown')}")
-                                    else:
-                                        _line = f"{value}<br>&nbsp;&nbsp;{ui_text.get('no_vt_data', 'No VirusTotal data')}"
-                                    _body_lines.append(_line)
-                                else:
-                                    _body_lines.append(f"{value}")
-
-                            _badge_class = "risk-badge-" + _overall_badge
-                            _overall_display = translate_risk(_overall_badge, current_lang)
-                            _body_html = "<br>".join(_body_lines)
-
-                            st.markdown(f"""
-<details class="atk-card">
-  <summary><span>{_summary_text}</span><span class="{_badge_class}">{_overall_display}</span></summary>
-  <div class="atk-body">{_body_html}</div>
-</details>""", unsafe_allow_html=True)
+                                        st.markdown(f"- {value}")
                     
                     st.markdown(f"### 📜 {ui_text['snort_rule']}")
                     st.markdown(f'<div class="snort-block">{translated["snort_rule"]}</div>', unsafe_allow_html=True)
@@ -5795,32 +5661,23 @@ with tab7:
         st.markdown("---")
 
         for i, bk in enumerate(reversed(st.session_state.bookmarks)):
-            _risk_display = translate_risk(bk['risk_level'], current_lang)
-            _summary_text = f"📌 {bk['attack_type']} — {_risk_display} — {bk['date']}"
-            _badge_class = "risk-badge-" + bk['risk_level']
-
-            _body_lines = []
-            _body_lines.append(f"<b>{ui_text['risk_score']}:</b> {bk['risk_score']}/100")
-            _body_lines.append(f"<b>MITRE:</b> {bk['mitre_id']}")
-            _body_lines.append(f"<b>{ui_text['attack_type']}:</b> {bk['attack_type']}")
-            _body_lines.append(f"<b>{ui_text['risk_level']}:</b> {_risk_display}")
-            _explanation = str(bk['explanation']).replace('"', '&quot;').replace('<', '&lt;')
-            _solution = str(bk['solution']).replace('"', '&quot;').replace('<', '&lt;')
-            _snort = str(bk['snort_rule']).replace('<', '&lt;').replace('>', '&gt;')
-            _body_lines.append(f"<b>{ui_text['explanation']}:</b> {_explanation}")
-            _body_lines.append(f"<b>{ui_text['solution']}:</b> {_solution}")
-            _body_html = "<br>".join(_body_lines)
-            _body_html += f'<div class="snort-inline">{_snort}</div>'
-
-            st.markdown(f"""
-<details class="atk-card">
-  <summary><span>{_summary_text}</span><span class="{_badge_class}">{_risk_display}</span></summary>
-  <div class="atk-body">{_body_html}</div>
-</details>""", unsafe_allow_html=True)
-
-            if st.button(f"🗑️ {ui_text['remove']}", key=f"del_bk_{i}"):
-                st.session_state.bookmarks.pop(len(st.session_state.bookmarks) - 1 - i)
-                st.rerun()
+            with st.expander(f"📌 {bk['attack_type']} — {translate_risk(bk['risk_level'], current_lang)} — {bk['date']}"):
+                col1, col2 = st.columns(2)
+                with col1:
+                    st.metric(ui_text['risk_score'], f"{bk['risk_score']}/100")
+                    st.markdown(f"**MITRE:** {bk['mitre_id']}")
+                with col2:
+                    st.markdown(f"**{ui_text['attack_type']}:** {bk['attack_type']}")
+                    st.markdown(f"**{ui_text['risk_level']}:** {translate_risk(bk['risk_level'], current_lang)}")
+                st.markdown(f"**{ui_text['explanation']}:**")
+                st.write(bk['explanation'])
+                st.markdown(f"**{ui_text['solution']}:**")
+                st.write(bk['solution'])
+                st.markdown(f"**{ui_text['snort_rule']}:**")
+                st.markdown(f'<div class="snort-block">{bk["snort_rule"]}</div>', unsafe_allow_html=True)
+                if st.button(f"🗑️ {ui_text['remove']}", key=f"del_bk_{i}"):
+                    st.session_state.bookmarks.pop(len(st.session_state.bookmarks) - 1 - i)
+                    st.rerun()
 
         if st.button(f"🗑️ {ui_text['clear_all']}", use_container_width=True):
             st.session_state.bookmarks = []
@@ -5995,50 +5852,41 @@ with tab10:
                 risk_emoji = "🟢"
             
             risk_level_display = translate_risk(item["risk_level"], current_lang)
-
-            # Build body content as HTML (matches Known Attacks atk-card style)
-            _body_lines = []
-            _body_lines.append(f"<b>{ui_text.get('risk_score', 'Risk Score')}:</b> {item['risk_score']}/100")
-            _body_lines.append(f"<b>{ui_text.get('risk_level', 'Risk Level')}:</b> {risk_level_display}")
-            _body_lines.append(f"<b>{ui_text.get('confidence', 'Confidence')}:</b> {item['confidence']}%")
-            justification_translated = translate_risk_justification(item['risk_justification'], current_lang)
-            _body_lines.append(f"<b>{ui_text.get('risk_justification', 'Justification')}:</b> {justification_translated}")
-
-            vt = item.get("virustotal")
-            if vt:
-                _body_lines.append(f"<b>{ui_text.get('virustotal', 'VirusTotal')}:</b> "
-                                    f"{ui_text.get('malicious_detections', 'Malicious')}: {vt.get('malicious', 0)} | "
-                                    f"{ui_text.get('suspicious_detections', 'Suspicious')}: {vt.get('suspicious', 0)}")
-            else:
-                _body_lines.append(f"<i>{ui_text.get('no_vt_data', 'No VirusTotal data')}</i>")
-
-            abuse = item.get("abuseipdb")
-            if abuse:
-                _abuse_line = (f"<b>{ui_text.get('abuseipdb', 'AbuseIPDB')}:</b> "
-                                f"{ui_text.get('abuse_score', 'Abuse Score')}: {abuse.get('abuse_score', 0)}% | "
-                                f"{ui_text.get('reports_count', 'Total Reports')}: {abuse.get('total_reports', 0)}")
-                if abuse.get('isp'):
-                    _abuse_line += f" | ISP: {abuse.get('isp', 'Unknown')}"
-                if abuse.get('usage_type'):
-                    _abuse_line += f" | {ui_text.get('usage_type', 'Usage Type')}: {abuse.get('usage_type', 'Unknown')}"
-                _body_lines.append(_abuse_line)
-
-            geo = item.get("geolocation", {})
-            if geo.get("country"):
-                location_str = geo.get('country', 'Unknown')
-                if geo.get('city'):
-                    location_str += f" - {geo['city']}"
-                _body_lines.append(f"<b>{ui_text.get('location', 'Location')}:</b> {location_str}")
-
-            _summary_text = f"{risk_emoji} {item['ip']} - {risk_level_display} ({item['risk_score']}/100) - {item['timestamp'][:19]}"
-            _badge_class = "risk-badge-" + item["risk_level"]
-            _body_html = "<br>".join(_body_lines)
-
-            st.markdown(f"""
-<details class="atk-card">
-  <summary><span>{_summary_text}</span><span class="{_badge_class}">{risk_level_display}</span></summary>
-  <div class="atk-body">{_body_html}</div>
-</details>""", unsafe_allow_html=True)
+            
+            with st.expander(f"{risk_emoji} {item['ip']} - {risk_level_display} ({item['risk_score']}/100) - {item['timestamp'][:19]}"):
+                col1, col2 = st.columns(2)
+                with col1:
+                    st.markdown(f"**{ui_text.get('risk_score', 'Risk Score')}:** {item['risk_score']}/100")
+                    st.markdown(f"**{ui_text.get('risk_level', 'Risk Level')}:** {risk_level_display}")
+                    st.markdown(f"**{ui_text.get('confidence', 'Confidence')}:** {item['confidence']}%")
+                    # Correction ici : utiliser 'item' au lieu de 'intel'
+                    justification_translated = translate_risk_justification(item['risk_justification'], current_lang)
+                    st.markdown(f"**{ui_text.get('risk_justification', 'Justification')}:** {justification_translated}")
+                with col2:
+                    vt = item.get("virustotal")
+                    if vt:
+                        st.markdown(f"**{ui_text.get('virustotal', 'VirusTotal')}:**")
+                        st.markdown(f"- {ui_text.get('malicious_detections', 'Malicious')}: {vt.get('malicious', 0)}")
+                        st.markdown(f"- {ui_text.get('suspicious_detections', 'Suspicious')}: {vt.get('suspicious', 0)}")
+                    else:
+                        st.markdown(f"*{ui_text.get('no_vt_data', 'No VirusTotal data')}*")
+                
+                abuse = item.get("abuseipdb")
+                if abuse:
+                    st.markdown(f"**{ui_text.get('abuseipdb', 'AbuseIPDB')}:**")
+                    st.markdown(f"- {ui_text.get('abuse_score', 'Abuse Score')}: {abuse.get('abuse_score', 0)}%")
+                    st.markdown(f"- {ui_text.get('reports_count', 'Total Reports')}: {abuse.get('total_reports', 0)}")
+                    if abuse.get('isp'):
+                        st.markdown(f"- ISP: {abuse.get('isp', 'Unknown')}")
+                    if abuse.get('usage_type'):
+                        st.markdown(f"- {ui_text.get('usage_type', 'Usage Type')}: {abuse.get('usage_type', 'Unknown')}")
+                
+                geo = item.get("geolocation", {})
+                if geo.get("country"):
+                    location_str = geo.get('country', 'Unknown')
+                    if geo.get('city'):
+                        location_str += f" - {geo['city']}"
+                    st.markdown(f"**{ui_text.get('location', 'Location')}:** {location_str}")
         
         if st.button(f"🗑️ {ui_text.get('clear_history', 'Clear History')}", use_container_width=True):
             CombinedThreatIntelEngine.clear_history()
@@ -6072,36 +5920,27 @@ with tab10:
             risk_level_display = translate_risk(item["risk_level"], current_lang)
             ioc_label = type_label_map.get(item["ioc_type"], item["ioc_type"])
 
-            _body_lines = []
-            _body_lines.append(f"<b>{ui_text.get('risk_score', 'Risk Score')}:</b> {item['risk_score']}/100")
-            _body_lines.append(f"<b>{ui_text.get('risk_level', 'Risk Level')}:</b> {risk_level_display}")
-            _body_lines.append(f"<b>{ui_text.get('confidence', 'Confidence')}:</b> {item['confidence']}%")
-            justification_translated = translate_risk_justification(item['risk_justification'], current_lang)
-            _body_lines.append(f"<b>{ui_text.get('risk_justification', 'Justification')}:</b> {justification_translated}")
-
-            vt = item.get("virustotal")
-            if vt:
-                _vt_line = (f"<b>{ui_text.get('virustotal', 'VirusTotal')}:</b> "
-                             f"{ui_text.get('malicious_detections', 'Malicious')}: {vt.get('malicious', 0)} | "
-                             f"{ui_text.get('suspicious_detections', 'Suspicious')}: {vt.get('suspicious', 0)}")
-                if item["ioc_type"] == "hash" and vt.get("type_description"):
-                    _vt_line += f" | {ui_text.get('file_type', 'File Type')}: {vt.get('type_description')}"
-                _body_lines.append(_vt_line)
-            else:
-                _body_lines.append(f"<i>{ui_text.get('no_vt_data', 'No VirusTotal data')}</i>")
-
-            _summary_text = f"{risk_emoji} [{ioc_label}] {item['ioc']} - {risk_level_display} ({item['risk_score']}/100) - {item['timestamp'][:19]}"
-            _badge_class = "risk-badge-" + item["risk_level"]
-            _body_html = "<br>".join(_body_lines)
-
-            st.markdown(f"""
-<details class="atk-card">
-  <summary><span>{_summary_text}</span><span class="{_badge_class}">{risk_level_display}</span></summary>
-  <div class="atk-body">{_body_html}</div>
-</details>""", unsafe_allow_html=True)
+            with st.expander(f"{risk_emoji} [{ioc_label}] {item['ioc']} - {risk_level_display} ({item['risk_score']}/100) - {item['timestamp'][:19]}"):
+                col1, col2 = st.columns(2)
+                with col1:
+                    st.markdown(f"**{ui_text.get('risk_score', 'Risk Score')}:** {item['risk_score']}/100")
+                    st.markdown(f"**{ui_text.get('risk_level', 'Risk Level')}:** {risk_level_display}")
+                    st.markdown(f"**{ui_text.get('confidence', 'Confidence')}:** {item['confidence']}%")
+                    justification_translated = translate_risk_justification(item['risk_justification'], current_lang)
+                    st.markdown(f"**{ui_text.get('risk_justification', 'Justification')}:** {justification_translated}")
+                with col2:
+                    vt = item.get("virustotal")
+                    if vt:
+                        st.markdown(f"**{ui_text.get('virustotal', 'VirusTotal')}:**")
+                        st.markdown(f"- {ui_text.get('malicious_detections', 'Malicious')}: {vt.get('malicious', 0)}")
+                        st.markdown(f"- {ui_text.get('suspicious_detections', 'Suspicious')}: {vt.get('suspicious', 0)}")
+                        if item["ioc_type"] == "hash" and vt.get("type_description"):
+                            st.markdown(f"- {ui_text.get('file_type', 'File Type')}: {vt.get('type_description')}")
+                    else:
+                        st.markdown(f"*{ui_text.get('no_vt_data', 'No VirusTotal data')}*")
 
         if st.button(f"🗑️ {ui_text.get('clear_history', 'Clear History')}", use_container_width=True, key="clear_ioc_history"):
-            st.session_state.ioc_ti_history = []
+            CombinedThreatIntelEngine._ioc_history = []
             st.rerun()
 
     st.markdown('</div>', unsafe_allow_html=True)
@@ -6346,13 +6185,8 @@ with tab12:
             if results:
                 st.markdown(f"### {ui_text.get('search_results', 'Search Results')} ({len(results)})")
                 for r in results[:30]:
-                    _summary_text = f"[{r['category']}] {r['label']}"
-                    _detail_escaped = str(r['detail']).replace('<', '&lt;').replace('>', '&gt;')
-                    st.markdown(f"""
-<details class="atk-card">
-  <summary><span>{_summary_text}</span></summary>
-  <div class="atk-body">{_detail_escaped}</div>
-</details>""", unsafe_allow_html=True)
+                    with st.expander(f"[{r['category']}] {r['label']}"):
+                        st.write(r['detail'])
             else:
                 st.info(ui_text.get('no_search_results', 'No matching results found.'))
 
